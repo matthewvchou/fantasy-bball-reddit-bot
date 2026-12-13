@@ -91,6 +91,11 @@ class LiveNbaSource:
         """Return the common player info for one player, which carries the birthdate the player index lacks."""
         return self.fetchJson("commonplayerinfo", {"PlayerID": str(playerId), "LeagueID": ""}, "playerInfo", str(playerId))
 
+    def fetchTeamRoster(self, teamId: int, season: str) -> dict[str, Any]:
+        """Return one team's roster for the season; each player is listed once, under the team they ended on."""
+        params = {"TeamID": str(teamId), "Season": season, "LeagueID": "00"}
+        return self.fetchJson("commonteamroster", params, "teamRoster", f"{teamId}_{season}")
+
     def fetchGameLog(self, mode: str, folder: str, season: str, seasonType: str) -> dict[str, Any]:
         """
         Fetch one season game log.

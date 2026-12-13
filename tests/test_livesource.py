@@ -210,3 +210,14 @@ def testFetchesAPlayersInfoAndSavesItsPayloadUnderThePlayerId(tmp_path: Path) ->
 
     assert response["resultSets"][0]["rowSet"] == [[77142]]
     assert (tmp_path / "playerInfo" / "77142.json").read_text() == infoText
+
+
+def testFetchesATeamRosterAndSavesItsPayloadUnderTheTeamAndSeason(tmp_path: Path) -> None:
+    clock = FakeClock()
+    rosterText = json.dumps({"resultSets": [{"name": "CommonTeamRoster", "headers": ["PLAYER_ID"], "rowSet": [[2544]]}]})
+    source = makeSource(clock, ScriptedTransport(clock, [rosterText]), tmp_path)
+
+    response = source.fetchTeamRoster(1610612747, "2023-24")
+
+    assert response["resultSets"][0]["rowSet"] == [[2544]]
+    assert (tmp_path / "teamRoster" / "1610612747_2023-24.json").read_text() == rosterText
