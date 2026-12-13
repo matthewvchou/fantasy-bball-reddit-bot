@@ -116,7 +116,7 @@ def testALoadIsLoggedAndARerunLeavesTheRowsUnchanged(dbConnection: sqlite3.Conne
     assert log == [("playerIndex", "all", "done", 90)]
 
 
-def testRefreshReplacesTheStoredPlayers(dbConnection: sqlite3.Connection) -> None:
+def testRefreshUpdatesTheStoredPlayers(dbConnection: sqlite3.Connection) -> None:
     loadPlayers(FixtureSource(), dbConnection, "2025-26")
     dbConnection.execute("UPDATE player SET lastName = 'Wrong' WHERE playerId = ?", (77142,))
     dbConnection.commit()

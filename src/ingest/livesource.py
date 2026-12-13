@@ -87,6 +87,10 @@ class LiveNbaSource:
         }
         return self.fetchJson("playerindex", params, "playerIndex", season)
 
+    def fetchPlayerInfo(self, playerId: int) -> dict[str, Any]:
+        """Return the common player info for one player, which carries the birthdate the player index lacks."""
+        return self.fetchJson("commonplayerinfo", {"PlayerID": str(playerId), "LeagueID": ""}, "playerInfo", str(playerId))
+
     def fetchGameLog(self, mode: str, folder: str, season: str, seasonType: str) -> dict[str, Any]:
         """
         Fetch one season game log.

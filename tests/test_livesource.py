@@ -199,3 +199,14 @@ def testFetchesThePlayerIndexAndSavesItsPayload(tmp_path: Path) -> None:
 
     assert response["resultSets"][0]["rowSet"] == [[77142]]
     assert (tmp_path / "playerIndex" / "2025-26.json").read_text() == indexText
+
+
+def testFetchesAPlayersInfoAndSavesItsPayloadUnderThePlayerId(tmp_path: Path) -> None:
+    clock = FakeClock()
+    infoText = json.dumps({"resultSets": [{"name": "CommonPlayerInfo", "headers": ["PERSON_ID"], "rowSet": [[77142]]}]})
+    source = makeSource(clock, ScriptedTransport(clock, [infoText]), tmp_path)
+
+    response = source.fetchPlayerInfo(77142)
+
+    assert response["resultSets"][0]["rowSet"] == [[77142]]
+    assert (tmp_path / "playerInfo" / "77142.json").read_text() == infoText

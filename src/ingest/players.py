@@ -23,7 +23,7 @@ def loadPlayers(source: NbaSource, db: sqlite3.Connection, season: str, shouldRe
     Load every player and their bio into the database.
 
     Runs as one logged unit: skipped when already done unless shouldRefresh is set, which
-    replaces the stored rows. Commits when it finishes.
+    updates the stored rows. Commits when it finishes.
 
     Args:
         source: Where the NBA API responses come from.
@@ -36,14 +36,22 @@ def loadPlayers(source: NbaSource, db: sqlite3.Connection, season: str, shouldRe
 
 
 def loadUnit(source: NbaSource, db: sqlite3.Connection, season: str) -> int:
-    """Replace the stored players with the source's, without committing; return the rows written."""
+    """
+    Insert or update the stored players from the source's, without committing; return the rows written.
+
+    Updates in place instead of replacing, so a player's birthdate, which the index lacks, survives a refresh.
+    """
     players = parsePlayers(source.fetchPlayerIndex(season)["resultSets"][0])
 
-    db.execute("DELETE FROM player")
     db.executemany(
         "INSERT INTO player (playerId, firstName, lastName, heightInches, weightPounds, country, college, "
         "draftYear, draftRound, draftPick, primaryPosition, secondaryPosition) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(playerId) DO UPDATE SET firstName = excluded.firstName, lastName = excluded.lastName, "
+        "heightInches = excluded.heightInches, weightPounds = excluded.weightPounds, country = excluded.country, "
+        "college = excluded.college, draftYear = excluded.draftYear, draftRound = excluded.draftRound, "
+        "draftPick = excluded.draftPick, primaryPosition = excluded.primaryPosition, "
+        "secondaryPosition = excluded.secondaryPosition",
         players,
     )
     return len(players)
