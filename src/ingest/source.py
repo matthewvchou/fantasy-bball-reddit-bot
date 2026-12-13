@@ -29,3 +29,7 @@ class NbaSource(Protocol):
         that season appears once per team.
         """
         ...
+
+    def fetchPlayerInfo(self, playerId: int) -> dict[str, Any]:
+        """Return the raw common player info response for one player; its BIRTHDATE is empty when the NBA has none."""
+        ...

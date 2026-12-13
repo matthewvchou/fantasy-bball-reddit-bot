@@ -26,6 +26,18 @@ class FixtureSource:
         with open(FIXTURE_DIR / "playerIndex.json") as file:
             return json.load(file)
 
+    def fetchPlayerInfo(self, playerId: int) -> dict[str, Any]:
+        """Return the recorded player info; a player with no recording gets a response with no player row."""
+        path = FIXTURE_DIR / f"playerInfo_{playerId}.json"
+        if not path.exists():
+            return {"resultSets": [{"name": "CommonPlayerInfo", "headers": [], "rowSet": []}]}
+        return self.loadInfoFile(path.name)
+
+    def loadInfoFile(self, fileName: str) -> dict[str, Any]:
+        """Read one recorded player info file from the fixtures folder."""
+        with open(FIXTURE_DIR / fileName) as file:
+            return json.load(file)
+
     def loadFixture(self, name: str, season: str, seasonType: str) -> dict[str, Any]:
         """Read one recorded response; a season type with no recording gets an empty response like a season without such games."""
         path = FIXTURE_DIR / f"{name}_{season}_{seasonType.replace(' ', '')}.json"

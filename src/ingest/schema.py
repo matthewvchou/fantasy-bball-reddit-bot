@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS franchiseName (
 # One row per NBA player ID, with the current name and the bio the all-time player index lists.
 # Positions are the index's text split in order, a choice the index itself does not state: the
 # first letter listed is the primary position and the second, if any, the secondary.
+# birthdate is 'YYYY-MM-DD' from the common player info, loaded separately and NULL until then.
 PLAYER_TABLE = """
 CREATE TABLE IF NOT EXISTS player (
     playerId INTEGER PRIMARY KEY,
@@ -63,7 +64,8 @@ CREATE TABLE IF NOT EXISTS player (
     draftRound INTEGER,
     draftPick INTEGER,
     primaryPosition TEXT,
-    secondaryPosition TEXT
+    secondaryPosition TEXT,
+    birthdate TEXT
 )
 """
 
