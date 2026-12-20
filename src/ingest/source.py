@@ -45,3 +45,11 @@ class NbaSource(Protocol):
     def fetchTeamRoster(self, teamId: int, season: str) -> dict[str, Any]:
         """Return the raw roster of one team for a season label such as '2023-24'; empty when the NBA has no data."""
         ...
+
+    def fetchBoxScore(self, gameId: str) -> dict[str, Any]:
+        """
+        Return the raw per-game box score (V3) for one game ID.
+
+        Minutes are 'MM:SS' text, empty for a player who did not play, whose stats read 0.
+        """
+        ...

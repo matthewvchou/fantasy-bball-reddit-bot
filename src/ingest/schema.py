@@ -14,12 +14,15 @@ CREATE TABLE IF NOT EXISTS game (
 )
 """
 
+# A Did Not Play row has NULL minutes and stats; the reason is the source's text, NULL when it gives none.
 PLAYER_GAME_TABLE = """
 CREATE TABLE IF NOT EXISTS playerGame (
     gameId TEXT NOT NULL,
     playerId INTEGER NOT NULL,
     teamId INTEGER NOT NULL,
-    minutes INTEGER NOT NULL,
+    isDidNotPlay INTEGER NOT NULL DEFAULT 0,
+    didNotPlayReason TEXT,
+    minutes INTEGER,
     fgm INTEGER, fga INTEGER, fg3m INTEGER, fg3a INTEGER, ftm INTEGER, fta INTEGER,
     oreb INTEGER, dreb INTEGER, reb INTEGER, ast INTEGER, stl INTEGER, blk INTEGER,
     tov INTEGER, pf INTEGER, pts INTEGER, plusMinus INTEGER,
