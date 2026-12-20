@@ -37,3 +37,11 @@ class NbaSource(Protocol):
     def fetchTeamRoster(self, teamId: int, season: str) -> dict[str, Any]:
         """Return the raw roster of one team for a season label such as '2023-24'; empty when the NBA has no data."""
         ...
+
+    def fetchPlayerMovement(self) -> dict[str, Any]:
+        """
+        Return the raw Player Movement file: every signing, waive and trade since 2015-07-01, newest first.
+
+        Its rows sit under NBA_Player_Movement.rows, not in result sets like the stats API responses.
+        """
+        ...

@@ -14,6 +14,9 @@ BACKOFF_BASE_SECONDS = 2
 MAX_CONSECUTIVE_FAILURES = 5
 REQUEST_TIMEOUT_SECONDS = 30
 FAILED_FOLDER = "failed"
+# The Player Movement file is a static page, not a stats API endpoint, and answers browser-like requests.
+MOVEMENT_ENDPOINT = "https://stats.nba.com/js/data/playermovement/NBA_Player_Movement.json"
+MOVEMENT_HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.nba.com/"}
 
 # Takes the API endpoint name and its parameters and returns the raw response text.
 FetchText = Callable[[str, dict[str, str]], str]
@@ -39,6 +42,9 @@ def fetchNbaApiText(endpoint: str, params: dict[str, str]) -> str:
         RetryableFetchError: The request timed out or the connection failed.
     """
     try:
+        if endpoint == MOVEMENT_ENDPOINT:
+            response = requests.get(endpoint, headers=MOVEMENT_HEADERS, timeout=REQUEST_TIMEOUT_SECONDS)
+            return response.text
         return NBAStatsHTTP().send_api_request(endpoint=endpoint, parameters=params, timeout=REQUEST_TIMEOUT_SECONDS).get_response()
     except requests.RequestException as error:
         raise RetryableFetchError(str(error)) from error
@@ -96,6 +102,10 @@ class LiveNbaSource:
         params = {"TeamID": str(teamId), "Season": season, "LeagueID": "00"}
         return self.fetchJson("commonteamroster", params, "teamRoster", f"{teamId}_{season}")
 
+    def fetchPlayerMovement(self) -> dict[str, Any]:
+        """Return the Player Movement file: every signing, waive and trade since 2015-07-01."""
+        return self.fetchJson(MOVEMENT_ENDPOINT, {}, "playerMovement", "all", resultKey="NBA_Player_Movement")
+
     def fetchGameLog(self, mode: str, folder: str, season: str, seasonType: str) -> dict[str, Any]:
         """
         Fetch one season game log.
@@ -113,9 +123,11 @@ class LiveNbaSource:
         }
         return self.fetchJson("leaguegamelog", params, folder, f"{season}_{seasonType.replace(' ', '')}")
 
-    def fetchJson(self, endpoint: str, params: dict[str, str], folder: str, name: str) -> dict[str, Any]:
+    def fetchJson(
+        self, endpoint: str, params: dict[str, str], folder: str, name: str, resultKey: str = "resultSets",
+    ) -> dict[str, Any]:
         """
-        Fetch one response, keep its raw text as payloads/<folder>/<name>.json, and return it parsed.
+        Fetch one response (valid when it has resultKey at its top level), keep its raw text as payloads/<folder>/<name>.json, and return it parsed.
 
         A timeout, rate limit or unparseable response is retried after a growing wait (2, 4, 8, then 16 seconds).
         An unparseable response is kept under payloads/failed/ and never replaces a good payload.
@@ -127,7 +139,7 @@ class LiveNbaSource:
         while True:
             attempt += 1
             try:
-                return self.fetchOnce(endpoint, params, folder, name)
+                return self.fetchOnce(endpoint, params, folder, name, resultKey)
             except (RetryableFetchError, UnparseableResponseError):
                 self.recordFailure()
                 self.sleep(BACKOFF_BASE_SECONDS ** attempt)
@@ -136,7 +148,7 @@ class LiveNbaSource:
                 self.recordFailure()
                 raise
 
-    def fetchOnce(self, endpoint: str, params: dict[str, str], folder: str, name: str) -> dict[str, Any]:
+    def fetchOnce(self, endpoint: str, params: dict[str, str], folder: str, name: str, resultKey: str) -> dict[str, Any]:
         """Make one paced attempt, saving the response whether or not it parses."""
         self.waitForTurn()
         text = self.fetchText(endpoint, params)
@@ -144,8 +156,8 @@ class LiveNbaSource:
         try:
             parsed = json.loads(text)
             # Rate-limit and error replies can be valid JSON, so a game log is told by its result sets.
-            if not isinstance(parsed, dict) or "resultSets" not in parsed:
-                raise ValueError("response has no result sets")
+            if not isinstance(parsed, dict) or resultKey not in parsed:
+                raise ValueError(f"response has no {resultKey}")
         except ValueError as error:
             self.savePayload(failedPath, text)
             raise UnparseableResponseError(str(error)) from error

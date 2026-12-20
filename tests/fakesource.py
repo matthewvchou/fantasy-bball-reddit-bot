@@ -40,6 +40,10 @@ class FixtureSource:
             return {"resultSets": [{"name": "CommonTeamRoster", "headers": [], "rowSet": []}]}
         return self.loadInfoFile(path.name)
 
+    def fetchPlayerMovement(self) -> dict[str, Any]:
+        """Return the recorded Player Movement file."""
+        return self.loadInfoFile("playerMovement.json")
+
     def loadInfoFile(self, fileName: str) -> dict[str, Any]:
         """Read one recorded player info file from the fixtures folder."""
         with open(FIXTURE_DIR / fileName) as file:
