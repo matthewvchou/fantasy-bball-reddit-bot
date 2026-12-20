@@ -17,6 +17,14 @@ class NbaSource(Protocol):
         """Return the raw season game log response with one row per team per game; seasonType as for fetchPlayerGameLog."""
         ...
 
+    def fetchSeasonTotals(self, season: str, seasonType: str) -> dict[str, Any]:
+        """
+        Return the NBA's season totals, one row per player with PLAYER_ID, PLAYER_NAME, GP and PTS.
+
+        seasonType as for fetchPlayerGameLog. Empty for seasons before 1996-97, which the NBA has no totals for.
+        """
+        ...
+
     def fetchFranchiseHistory(self) -> dict[str, Any]:
         """Return the raw franchise history response: a frame of current teams and one of defunct teams."""
         ...

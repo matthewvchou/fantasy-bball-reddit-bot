@@ -74,6 +74,15 @@ class LiveNbaSource:
         """Return the season game log with one row per player per game."""
         return self.fetchGameLog("P", "playerGameLog", season, seasonType)
 
+    def fetchSeasonTotals(self, season: str, seasonType: str) -> dict[str, Any]:
+        """Return the NBA's season totals per player; Summer League is league 15 under 'Regular Season'."""
+        leagueId, apiSeasonType = ("15", "Regular Season") if seasonType == "Summer League" else ("00", seasonType)
+        params = {
+            "LeagueID": leagueId, "Season": season, "SeasonType": apiSeasonType,
+            "MeasureType": "Base", "PerMode": "Totals", "PlayerOrTeam": "Player",
+        }
+        return self.fetchJson("leaguedashplayerstats", params, "seasonTotals", f"{season}_{seasonType.replace(' ', '')}")
+
     def fetchFranchiseHistory(self) -> dict[str, Any]:
         """Return the franchise history: every team with its past names, current and defunct teams in separate frames."""
         return self.fetchJson("franchisehistory", {"LeagueID": "00"}, "franchiseHistory", "all")

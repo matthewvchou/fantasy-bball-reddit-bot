@@ -4,6 +4,7 @@ from typing import Any
 
 from src.ingest.ingestlog import runLoggedUnit
 from src.ingest.schema import createSchema
+from src.ingest.seasontotals import checkSeasonTotals
 from src.ingest.source import NbaSource
 
 # The source's own season type names, which differ from our Game Types ('Pre Season' vs
@@ -70,11 +71,12 @@ def ingestSeason(source: NbaSource, db: sqlite3.Connection, season: str, shouldR
             back and logged as 'error' (or 'interrupted' for Ctrl-C), so a run stops at its first failure.
     """
     createSchema(db)
-    for seasonType in SEASON_TYPE_PREFIXES:
+    for seasonType, gameIdPrefix in SEASON_TYPE_PREFIXES.items():
         runLoggedUnit(
             db, SEASON_GAME_LOG_KIND, f"{season}/{seasonType}",
             partial(ingestUnit, source, db, season, seasonType), shouldRefresh,
         )
+        checkSeasonTotals(source, db, season, seasonType, gameIdPrefix)
 
 
 def ingestUnit(source: NbaSource, db: sqlite3.Connection, season: str, seasonType: str) -> int:
