@@ -33,6 +33,13 @@ class FixtureSource:
             return {"resultSets": [{"name": "CommonPlayerInfo", "headers": [], "rowSet": []}]}
         return self.loadInfoFile(path.name)
 
+    def fetchTeamRoster(self, teamId: int, season: str) -> dict[str, Any]:
+        """Return the recorded team roster; a team and season with no recording gets an empty roster, like one the NBA has no data for."""
+        path = FIXTURE_DIR / f"teamRoster_{teamId}_{season}.json"
+        if not path.exists():
+            return {"resultSets": [{"name": "CommonTeamRoster", "headers": [], "rowSet": []}]}
+        return self.loadInfoFile(path.name)
+
     def loadInfoFile(self, fileName: str) -> dict[str, Any]:
         """Read one recorded player info file from the fixtures folder."""
         with open(FIXTURE_DIR / fileName) as file:

@@ -33,3 +33,7 @@ class NbaSource(Protocol):
     def fetchPlayerInfo(self, playerId: int) -> dict[str, Any]:
         """Return the raw common player info response for one player; its BIRTHDATE is empty when the NBA has none."""
         ...
+
+    def fetchTeamRoster(self, teamId: int, season: str) -> dict[str, Any]:
+        """Return the raw roster of one team for a season label such as '2023-24'; empty when the NBA has no data."""
+        ...

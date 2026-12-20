@@ -69,6 +69,18 @@ CREATE TABLE IF NOT EXISTS player (
 )
 """
 
+# One row per player, season and position letter (G, F or C) from the team rosters. A G-F player has
+# two rows for the season. A season the rosters have no data for has none; the player row keeps the
+# all-time position. season is the start year, as in game.
+PLAYER_SEASON_POSITION_TABLE = """
+CREATE TABLE IF NOT EXISTS playerSeasonPosition (
+    playerId INTEGER NOT NULL,
+    season INTEGER NOT NULL,
+    position TEXT NOT NULL,
+    PRIMARY KEY (playerId, season, position)
+)
+"""
+
 # One row per unit of work, so a rerun can tell which units already finished.
 # message holds the error text when a unit stopped the run, and is NULL otherwise.
 INGEST_LOG_TABLE = """
@@ -91,4 +103,5 @@ def createSchema(db: sqlite3.Connection) -> None:
     db.execute(FRANCHISE_TABLE)
     db.execute(FRANCHISE_NAME_TABLE)
     db.execute(PLAYER_TABLE)
+    db.execute(PLAYER_SEASON_POSITION_TABLE)
     db.execute(INGEST_LOG_TABLE)
