@@ -3,6 +3,7 @@ from functools import partial
 from typing import Any
 
 from src.ingest.ingestlog import runLoggedUnit
+from src.ingest.pointscheck import checkSeasonPoints
 from src.ingest.schema import createSchema
 from src.ingest.seasontotals import checkSeasonTotals
 from src.ingest.source import NbaSource
@@ -57,7 +58,8 @@ def ingestSeason(source: NbaSource, db: sqlite3.Connection, season: str, shouldR
     is logged; units already logged as done are skipped, so a rerun resumes where a failed run
     stopped, unless shouldRefresh is set, which replaces each unit's rows. Games against a
     Non-NBA Team are skipped. Player stat lines come from the game log only for seasons
-    before BOX_SCORE_FIRST_SEASON.
+    before BOX_SCORE_FIRST_SEASON. After the units load, each team's player points are checked
+    against its final score and mismatches are logged without failing the load.
 
     Args:
         source: Where the NBA API responses come from.
@@ -77,6 +79,7 @@ def ingestSeason(source: NbaSource, db: sqlite3.Connection, season: str, shouldR
             partial(ingestUnit, source, db, season, seasonType), shouldRefresh,
         )
         checkSeasonTotals(source, db, season, seasonType, gameIdPrefix)
+    checkSeasonPoints(db, int(season[:4]))
 
 
 def ingestUnit(source: NbaSource, db: sqlite3.Connection, season: str, seasonType: str) -> int:
