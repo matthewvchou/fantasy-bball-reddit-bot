@@ -3,11 +3,10 @@
 import sqlite3
 from typing import Any
 
-from src.ingest.ingestlog import logUnit
+from src.ingest.ingestlog import replaceMismatches
 from src.ingest.source import NbaSource
 
 SEASON_TOTALS_MISMATCH_KIND = "seasonTotalsMismatch"
-MISMATCH = "mismatch"
 
 # The season totals endpoint has no data before this season, so earlier seasons are not checked.
 SEASON_TOTALS_FIRST_SEASON = 1996
@@ -37,18 +36,25 @@ def checkSeasonTotals(
     unitKey = f"{season}/{seasonType}"
     nbaTotals = readNbaTotals(source.fetchSeasonTotals(season, seasonType))
     ownTotals = readOwnTotals(db, seasonStartYear, gameIdPrefix)
-    db.execute("DELETE FROM ingestLog WHERE kind = ? AND unitKey LIKE ?", (SEASON_TOTALS_MISMATCH_KIND, f"{unitKey}/%"))
+    mismatches = [(f"{unitKey}/{playerId}", message) for playerId, message in findMismatches(nbaTotals, ownTotals)]
+    replaceMismatches(db, SEASON_TOTALS_MISMATCH_KIND, "unitKey LIKE ?", (f"{unitKey}/%",), mismatches)
+
+
+def findMismatches(
+    nbaTotals: dict[int, tuple[str, int, int]], ownTotals: dict[int, tuple[int, int]],
+) -> list[tuple[int, str]]:
+    """Return (player ID, message) for each player whose games played or points differ between the two sides."""
+    mismatches = []
     for playerId in sorted(nbaTotals.keys() | ownTotals.keys()):
         name, nbaGames, nbaPoints = nbaTotals.get(playerId, (str(playerId), 0, 0))
         ownGames, ownPoints = ownTotals.get(playerId, (0, 0))
         if (ownGames, ownPoints) == (nbaGames, nbaPoints):
             continue
-        message = (
+        mismatches.append((playerId, (
             f"{name} ({playerId}): points {ownPoints} in the database and {nbaPoints} from the NBA, "
             f"games played {ownGames} in the database and {nbaGames} from the NBA"
-        )
-        logUnit(db, SEASON_TOTALS_MISMATCH_KIND, f"{unitKey}/{playerId}", MISMATCH, 1, message)
-    db.commit()
+        )))
+    return mismatches
 
 
 def readNbaTotals(response: dict[str, Any]) -> dict[int, tuple[str, int, int]]:

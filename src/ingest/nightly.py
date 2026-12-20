@@ -2,13 +2,12 @@
 
 import sqlite3
 from datetime import date, datetime, timedelta
-from functools import partial
 from zoneinfo import ZoneInfo
 
-from src.ingest.boxscores import BOX_SCORE_KIND, loadGame
+from src.ingest.boxscores import runGameUnit
 from src.ingest.ingest import BOX_SCORE_FIRST_SEASON
-from src.ingest.ingestlog import runLoggedUnit
 from src.ingest.schema import createSchema
+from src.ingest.seasonchecks import checkSeasons
 from src.ingest.source import NbaSource
 
 # The NBA dates its games in US Eastern time, so a game that ends after midnight keeps its tip-off date.
@@ -25,7 +24,8 @@ def ingestNightly(source: NbaSource, db: sqlite3.Connection, now: datetime) -> N
     Games dated inside the window are fetched again, which picks up corrections. A game dated
     before the window is fetched only if it has no done mark, so a night the job missed is
     caught up on the next run. Games dated after the current US date have not been played and
-    are left alone. The game list must already be loaded.
+    are left alone. Afterwards the seasons of the refreshed games are checked against the NBA's
+    totals and final scores. The game list must already be loaded.
 
     Args:
         source: Where the NBA API responses come from.
@@ -40,11 +40,14 @@ def ingestNightly(source: NbaSource, db: sqlite3.Connection, now: datetime) -> N
     today = now.astimezone(NBA_TIME_ZONE).date()
     windowStart = today - timedelta(days=REFRESH_WINDOW_DAYS - 1)
     games = db.execute(
-        "SELECT gameId, gameDate, homeTeamId, awayTeamId FROM game WHERE season >= ? AND gameDate <= ? "
+        "SELECT gameId, gameDate, season, homeTeamId, awayTeamId FROM game WHERE season >= ? AND gameDate <= ? "
         "ORDER BY gameDate, gameId",
         (BOX_SCORE_FIRST_SEASON, today.isoformat()),
     ).fetchall()
-    for gameId, gameDate, homeTeamId, awayTeamId in games:
-        load = partial(loadGame, source, db, gameId, {"homeTeam": homeTeamId, "awayTeam": awayTeamId})
+    refreshedSeasons = set()
+    for gameId, gameDate, season, homeTeamId, awayTeamId in games:
         isInWindow = date.fromisoformat(gameDate) >= windowStart
-        runLoggedUnit(db, BOX_SCORE_KIND, gameId, load, shouldRefresh=isInWindow)
+        runGameUnit(source, db, gameId, homeTeamId, awayTeamId, shouldRefresh=isInWindow)
+        if isInWindow:
+            refreshedSeasons.add(season)
+    checkSeasons(source, db, refreshedSeasons)

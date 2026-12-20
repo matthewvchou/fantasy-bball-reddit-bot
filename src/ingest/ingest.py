@@ -2,7 +2,7 @@ import sqlite3
 from functools import partial
 from typing import Any
 
-from src.ingest.ingestlog import runLoggedUnit
+from src.ingest.ingestlog import isUnitDone, runLoggedUnit
 from src.ingest.pointscheck import checkSeasonPoints
 from src.ingest.schema import createSchema
 from src.ingest.seasontotals import checkSeasonTotals
@@ -20,6 +20,7 @@ SEASON_TYPE_PREFIXES = {
 }
 
 SEASON_GAME_LOG_KIND = "seasonGameLog"
+BOX_SCORE_KIND = "boxScore"
 
 # The first three digits of an NBA game ID say what kind of game it is.
 GAME_TYPES_BY_PREFIX = {
@@ -82,6 +83,11 @@ def ingestSeason(source: NbaSource, db: sqlite3.Connection, season: str, shouldR
     checkSeasonPoints(db, int(season[:4]))
 
 
+def formatSeasonLabel(seasonStartYear: int) -> str:
+    """Return the season label for a start year: 2023 becomes '2023-24'."""
+    return f"{seasonStartYear}-{(seasonStartYear + 1) % 100:02d}"
+
+
 def ingestUnit(source: NbaSource, db: sqlite3.Connection, season: str, seasonType: str) -> int:
     """
     Load one season and source season type without committing; return the rows written.
@@ -95,7 +101,8 @@ def ingestUnit(source: NbaSource, db: sqlite3.Connection, season: str, seasonTyp
     if seasonStartYear < BOX_SCORE_FIRST_SEASON:
         playerRows = readRows(source.fetchPlayerGameLog(season, seasonType))
         # A skipped game's stat lines would be orphans, since nothing links them to a game row.
-        keptRows = [row for row in playerRows if row["GAME_ID"] in storedGameIds]
+        # Games the box score pass finished keep its exact-second rows; mixing in whole-minute rows would break them.
+        keptRows = [row for row in playerRows if row["GAME_ID"] in storedGameIds and not isUnitDone(db, BOX_SCORE_KIND, row["GAME_ID"])]
         insertPlayerGames(db, keptRows)
         rowCount += len(keptRows)
     return rowCount
@@ -104,10 +111,14 @@ def ingestUnit(source: NbaSource, db: sqlite3.Connection, season: str, seasonTyp
 def deleteUnitRows(db: sqlite3.Connection, seasonStartYear: int, gameIdPrefix: str) -> None:
     """Remove the games and stat lines a unit loaded earlier, so reloading it never duplicates rows."""
     # From BOX_SCORE_FIRST_SEASON on, the box score loader owns the stat lines and this loader never
-    # rewrites them, so deleting them here would lose them.
+    # rewrites them. Before it, the games the box score pass extended back to are protected the same way.
     if seasonStartYear < BOX_SCORE_FIRST_SEASON:
         unitGames = "SELECT gameId FROM game WHERE season = ? AND substr(gameId, 1, 3) = ?"
-        db.execute(f"DELETE FROM playerGame WHERE gameId IN ({unitGames})", (seasonStartYear, gameIdPrefix))
+        db.execute(
+            f"DELETE FROM playerGame WHERE gameId IN ({unitGames}) "
+            "AND gameId NOT IN (SELECT unitKey FROM ingestLog WHERE kind = ? AND status = 'done')",
+            (seasonStartYear, gameIdPrefix, BOX_SCORE_KIND),
+        )
     db.execute("DELETE FROM game WHERE season = ? AND substr(gameId, 1, 3) = ?", (seasonStartYear, gameIdPrefix))
 
 
