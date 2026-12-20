@@ -84,15 +84,24 @@ CREATE TABLE IF NOT EXISTS playerSeasonPosition (
 )
 """
 
-# One row per period a player was on a team, with dates, built from the Player Movement data (2015 on).
-# endDate is NULL while the player is still on the team. Dates are 'YYYY-MM-DD'.
+# One row per period a player was on a team. Dated rows are built from the Player Movement data
+# (2015 on): startDate is 'YYYY-MM-DD', endDate is NULL while the player is still on the team, and
+# season is NULL. Season-level rows (isSeasonLevel = 1) have NULL dates and one row per player, team
+# and season, the season being the start year as in game.
 STINT_TABLE = """
 CREATE TABLE IF NOT EXISTS stint (
     playerId INTEGER NOT NULL,
     teamId INTEGER NOT NULL,
-    startDate TEXT NOT NULL,
-    endDate TEXT
+    startDate TEXT,
+    endDate TEXT,
+    season INTEGER,
+    isSeasonLevel INTEGER NOT NULL DEFAULT 0
 )
+"""
+
+# Keeps a rerun from adding a second season-level row for the same player, team and season.
+SEASON_STINT_INDEX = """
+CREATE UNIQUE INDEX IF NOT EXISTS seasonStintKey ON stint (playerId, teamId, season) WHERE isSeasonLevel = 1
 """
 
 # One row per unit of work, so a rerun can tell which units already finished.
@@ -119,4 +128,5 @@ def createSchema(db: sqlite3.Connection) -> None:
     db.execute(PLAYER_TABLE)
     db.execute(PLAYER_SEASON_POSITION_TABLE)
     db.execute(STINT_TABLE)
+    db.execute(SEASON_STINT_INDEX)
     db.execute(INGEST_LOG_TABLE)
