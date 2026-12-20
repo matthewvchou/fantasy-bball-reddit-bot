@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 
 from src.ingest.boxscores import ingestBoxScores
-from src.ingest.ingest import ingestSeason
+from src.ingest.ingest import STAT_COLUMNS, ingestSeason
 from tests.fakesource import FixtureSource
 
 NUGGETS = 1610612743
@@ -212,3 +212,37 @@ def testSamplesTenGamesOfAnEarlierSeasonAndCreatesNoRowsWhenNoneHasModernData(db
     assert len(set(source.askedFor)) == 10
     assert dbConnection.execute("SELECT COUNT(*) FROM playerGame").fetchone()[0] == 0
     assert getSampleLog(dbConnection, EARLY_SEASON) == ("done", 0, "0 of 10 sampled games had Did Not Play rows or MM:SS minutes")
+
+
+def testExtendsBackToTheEarliestSeasonWhoseSampleHasModernData(dbConnection: sqlite3.Connection) -> None:
+    source = EarlyEraSource(modernSeasons=(OTHER_EARLY_SEASON, EARLY_SEASON))
+    ingestSeason(source, dbConnection, OTHER_EARLY_SEASON)
+    ingestSeason(source, dbConnection, EARLY_SEASON)
+
+    ingestBoxScores(source, dbConnection)
+
+    loadedSeasons = dbConnection.execute("SELECT DISTINCT substr(gameId, 4, 2) FROM playerGame ORDER BY 1").fetchall()
+    assert loadedSeasons == [("79",), ("80",)]
+
+
+class GameLogEarlyEraSource(EarlyEraSource):
+    """Also serves whole-minute game log stat lines for the made-up early games."""
+
+    def fetchPlayerGameLog(self, season: str, seasonType: str) -> dict[str, Any]:
+        """Return one made-up 20-minute stat line per early game, and the recorded log otherwise."""
+        if season not in (EARLY_SEASON, OTHER_EARLY_SEASON) or seasonType != "Regular Season":
+            return super().fetchPlayerGameLog(season, seasonType)
+        headers = ["GAME_ID", "PLAYER_ID", "TEAM_ID", "MIN", *STAT_COLUMNS.values()]
+        rows = [[f"002{season[2:4]}{number:05d}", NIKOLA_JOKIC, CELTICS, 20, *(1 for _ in STAT_COLUMNS)] for number in range(EARLY_GAME_COUNT)]
+        return {"resultSets": [{"headers": headers, "rowSet": rows}]}
+
+
+def testRerunningASeasonKeepsTheBoxScoreRowsOfAnExtendedEarlySeason(dbConnection: sqlite3.Connection) -> None:
+    source = GameLogEarlyEraSource(modernSeasons=(EARLY_SEASON,))
+    ingestSeason(source, dbConnection, EARLY_SEASON)
+    ingestBoxScores(source, dbConnection)
+
+    ingestSeason(source, dbConnection, EARLY_SEASON, shouldRefresh=True)
+
+    minutes = {row[0] for row in dbConnection.execute("SELECT minutes FROM playerGame WHERE playerId = ?", (NIKOLA_JOKIC,))}
+    assert minutes == {2175}

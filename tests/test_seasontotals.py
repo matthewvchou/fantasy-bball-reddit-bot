@@ -1,12 +1,17 @@
 import sqlite3
 from typing import Any
 
+from datetime import datetime, timezone
+
+from src.ingest.boxscores import ingestBoxScores
 from src.ingest.ingest import ingestSeason
+from src.ingest.nightly import ingestNightly
 from src.ingest.schema import createSchema
 from tests.fakesource import FixtureSource
 
 LEBRON_JAMES = 2544
 ANTHONY_DAVIS = 203076
+NIKOLA_JOKIC = 203999
 LAKERS = 1610612747
 DENVER_LAKERS_GAME = "0022300061"
 CLEVELAND_INDIANA_GAME = "0022300001"
@@ -112,3 +117,25 @@ def testARerunReplacesTheMismatchesInsteadOfDuplicatingThem(dbConnection: sqlite
     ingestSeason(source, dbConnection, "2023-24")
 
     assert len(getMismatches(dbConnection)) == 1
+
+
+def testTheCheckRunsAgainstBoxScoreRowsAfterTheBoxScorePass(dbConnection: sqlite3.Connection) -> None:
+    source = TotalsSource([(NIKOLA_JOKIC, "Nikola Jokic", 1, 30)])
+    ingestSeason(source, dbConnection, "2023-24")
+    [messageBefore] = [m for m in getMismatches(dbConnection) if "Nikola Jokic" in m]
+    assert "points 0 in the database" in messageBefore
+
+    ingestBoxScores(source, dbConnection)
+
+    [messageAfter] = [m for m in getMismatches(dbConnection) if "Nikola Jokic" in m]
+    assert "points 29 in the database and 30 from the NBA" in messageAfter
+
+
+def testTheNightlyRefreshChecksTheSeasonsOfTheGamesItReloaded(dbConnection: sqlite3.Connection) -> None:
+    source = TotalsSource([(NIKOLA_JOKIC, "Nikola Jokic", 1, 30)])
+    ingestSeason(source, dbConnection, "2023-24")
+
+    ingestNightly(source, dbConnection, datetime(2023, 10, 25, 12, tzinfo=timezone.utc))
+
+    [message] = [m for m in getMismatches(dbConnection) if "Nikola Jokic" in m]
+    assert "points 29 in the database and 30 from the NBA" in message

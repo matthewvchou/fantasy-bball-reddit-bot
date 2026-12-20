@@ -4,12 +4,14 @@ import logging
 import sqlite3
 from collections.abc import Callable
 from datetime import datetime, timezone
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 DONE = "done"
 ERROR = "error"
 INTERRUPTED = "interrupted"
+MISMATCH = "mismatch"
 
 
 def runLoggedUnit(
@@ -74,3 +76,19 @@ def logUnit(
         "INSERT OR REPLACE INTO ingestLog (kind, unitKey, status, rowCount, finishedAt, message) VALUES (?, ?, ?, ?, ?, ?)",
         (kind, unitKey, status, rowCount, datetime.now(timezone.utc).isoformat(), message),
     )
+
+
+def replaceMismatches(
+    db: sqlite3.Connection, kind: str, isEarlierEntry: str, earlierEntryParams: tuple[Any, ...],
+    mismatches: list[tuple[str, str]],
+) -> None:
+    """
+    Log each (unitKey, message) mismatch of a check, replacing the entries of its earlier runs, then commit.
+
+    isEarlierEntry is an SQL condition on the ingestLog row that selects those earlier entries,
+    with earlierEntryParams as its parameters, so a mismatch that was fixed disappears.
+    """
+    db.execute(f"DELETE FROM ingestLog WHERE kind = ? AND {isEarlierEntry}", (kind, *earlierEntryParams))
+    for unitKey, message in mismatches:
+        logUnit(db, kind, unitKey, MISMATCH, 0, message)
+    db.commit()

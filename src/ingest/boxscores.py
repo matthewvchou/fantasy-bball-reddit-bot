@@ -5,12 +5,12 @@ import sqlite3
 from functools import partial
 from typing import Any
 
-from src.ingest.ingest import BOX_SCORE_FIRST_SEASON, SECONDS_PER_MINUTE
+from src.ingest.ingest import BOX_SCORE_FIRST_SEASON, BOX_SCORE_KIND, SECONDS_PER_MINUTE, formatSeasonLabel
 from src.ingest.ingestlog import runLoggedUnit
 from src.ingest.schema import createSchema
+from src.ingest.seasonchecks import checkSeasons
 from src.ingest.source import NbaSource
 
-BOX_SCORE_KIND = "boxScore"
 ERA_SAMPLE_KIND = "boxScoreEraSample"
 ERA_SAMPLE_SIZE = 10
 
@@ -48,8 +48,22 @@ def ingestBoxScores(source: NbaSource, db: sqlite3.Connection, shouldRefresh: bo
     firstSeason = sampleEarlierSeasons(source, db, shouldRefresh)
     games = db.execute("SELECT gameId, homeTeamId, awayTeamId FROM game WHERE season >= ? ORDER BY gameDate, gameId", (firstSeason,)).fetchall()
     for gameId, homeTeamId, awayTeamId in games:
-        load = partial(loadGame, source, db, gameId, {"homeTeam": homeTeamId, "awayTeam": awayTeamId})
-        runLoggedUnit(db, BOX_SCORE_KIND, gameId, load, shouldRefresh)
+        runGameUnit(source, db, gameId, homeTeamId, awayTeamId, shouldRefresh)
+    # Only now do the stat lines exist for the checks in ingestSeason to compare, so they run again here.
+    checkSeasons(source, db, seasonsOf(db, firstSeason))
+
+
+def seasonsOf(db: sqlite3.Connection, firstSeason: int) -> list[int]:
+    """Return the start years of the seasons from firstSeason on that have games."""
+    return [row[0] for row in db.execute("SELECT DISTINCT season FROM game WHERE season >= ?", (firstSeason,))]
+
+
+def runGameUnit(
+    source: NbaSource, db: sqlite3.Connection, gameId: str, homeTeamId: int, awayTeamId: int, shouldRefresh: bool,
+) -> None:
+    """Load one game's box score as a logged unit; a game already done is skipped unless shouldRefresh is set."""
+    load = partial(loadGame, source, db, gameId, {"homeTeam": homeTeamId, "awayTeam": awayTeamId})
+    runLoggedUnit(db, BOX_SCORE_KIND, gameId, load, shouldRefresh)
 
 
 def sampleEarlierSeasons(source: NbaSource, db: sqlite3.Connection, shouldRefresh: bool) -> int:
@@ -62,11 +76,14 @@ def sampleEarlierSeasons(source: NbaSource, db: sqlite3.Connection, shouldRefres
     seasons = [row[0] for row in db.execute("SELECT DISTINCT season FROM game WHERE season < ? ORDER BY season", (BOX_SCORE_FIRST_SEASON,))]
     firstSeason = BOX_SCORE_FIRST_SEASON
     for season in seasons:
-        label = f"{season}-{(season + 1) % 100:02d}"
+        label = formatSeasonLabel(season)
         runLoggedUnit(db, ERA_SAMPLE_KIND, label, partial(sampleSeason, source, db, season), shouldRefresh)
-        hitCount = noteSampleOutcome(db, season, label)
+        hitCount = readSampleHitCount(db, label)
+        writeSampleMessage(db, season, label, hitCount)
+        db.commit()
+        # Keep the earliest hit: a later season's hit must not shorten the extension.
         if hitCount:
-            firstSeason = season
+            firstSeason = min(firstSeason, season)
     return firstSeason
 
 
@@ -77,15 +94,17 @@ def sampleSeason(source: NbaSource, db: sqlite3.Connection, season: int) -> int:
     return sum(hasModernData(source.fetchBoxScore(gameId)) for gameId in sampledIds)
 
 
-def noteSampleOutcome(db: sqlite3.Connection, season: int, label: str) -> int:
-    """Write the sample's outcome into its ingest log row and return the number of sampled games with modern data."""
+def readSampleHitCount(db: sqlite3.Connection, label: str) -> int:
+    """Return how many sampled games of a season had modern data, as its ingest log row counts them."""
+    return db.execute("SELECT rowCount FROM ingestLog WHERE kind = ? AND unitKey = ?", (ERA_SAMPLE_KIND, label)).fetchone()[0]
+
+
+def writeSampleMessage(db: sqlite3.Connection, season: int, label: str, hitCount: int) -> None:
+    """Write the sample's outcome into its ingest log row, without committing."""
     # runLoggedUnit logs only the count, so the sentence is added here from it and the sample size.
     gameCount = db.execute("SELECT COUNT(*) FROM game WHERE season = ?", (season,)).fetchone()[0]
-    hitCount = db.execute("SELECT rowCount FROM ingestLog WHERE kind = ? AND unitKey = ?", (ERA_SAMPLE_KIND, label)).fetchone()[0]
     message = f"{hitCount} of {min(ERA_SAMPLE_SIZE, gameCount)} sampled games had Did Not Play rows or MM:SS minutes"
     db.execute("UPDATE ingestLog SET message = ? WHERE kind = ? AND unitKey = ?", (message, ERA_SAMPLE_KIND, label))
-    db.commit()
-    return hitCount
 
 
 def hasModernData(response: dict[str, Any]) -> bool:
