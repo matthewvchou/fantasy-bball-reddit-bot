@@ -84,6 +84,17 @@ CREATE TABLE IF NOT EXISTS playerSeasonPosition (
 )
 """
 
+# One row per period a player was on a team, with dates, built from the Player Movement data (2015 on).
+# endDate is NULL while the player is still on the team. Dates are 'YYYY-MM-DD'.
+STINT_TABLE = """
+CREATE TABLE IF NOT EXISTS stint (
+    playerId INTEGER NOT NULL,
+    teamId INTEGER NOT NULL,
+    startDate TEXT NOT NULL,
+    endDate TEXT
+)
+"""
+
 # One row per unit of work, so a rerun can tell which units already finished.
 # message holds the error text when a unit stopped the run, and is NULL otherwise.
 INGEST_LOG_TABLE = """
@@ -107,4 +118,5 @@ def createSchema(db: sqlite3.Connection) -> None:
     db.execute(FRANCHISE_NAME_TABLE)
     db.execute(PLAYER_TABLE)
     db.execute(PLAYER_SEASON_POSITION_TABLE)
+    db.execute(STINT_TABLE)
     db.execute(INGEST_LOG_TABLE)
