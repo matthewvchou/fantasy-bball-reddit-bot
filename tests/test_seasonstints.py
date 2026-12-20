@@ -1,4 +1,5 @@
 import sqlite3
+from typing import Any
 
 from src.ingest.boxscores import ingestBoxScores
 from src.ingest.ingest import ingestSeason
@@ -14,9 +15,18 @@ OPENING_NIGHT_GAME = "0022300061"
 SEASON_LEVEL_ROWS = "SELECT playerId, teamId, season, startDate, endDate, isSeasonLevel FROM stint WHERE isSeasonLevel = 1"
 
 
+class EmptyOldBoxScoreSource(FixtureSource):
+    """Serves an empty box score for pre-1996 games, as the source has none, so the era sample finds no modern data."""
+
+    def fetchBoxScore(self, gameId: str) -> dict[str, Any]:
+        if int(gameId[3:5]) >= 96 or int(gameId[3:5]) < 50:
+            return super().fetchBoxScore(gameId)
+        return {"boxScoreTraditional": {"homeTeam": {"players": []}, "awayTeam": {"players": []}}}
+
+
 def loadOldAndModernSeasons(db: sqlite3.Connection) -> None:
     """Load 1970-71 from the game log and 2023-24 from box scores, as the backfill does."""
-    source = FixtureSource()
+    source = EmptyOldBoxScoreSource()
     ingestSeason(source, db, "1970-71")
     ingestSeason(source, db, "2023-24")
     ingestBoxScores(source, db)
