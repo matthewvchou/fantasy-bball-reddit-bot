@@ -16,6 +16,10 @@ class FixtureSource:
         """Return the recorded team-mode game log for the season and type, or an empty one."""
         return self.loadFixture("teamGameLog", season, seasonType)
 
+    def fetchSeasonTotals(self, season: str, seasonType: str) -> dict[str, Any]:
+        """Return the recorded season totals, or an empty response like a season the NBA has no totals for."""
+        return self.loadFixture("seasonTotals", season, seasonType)
+
     def fetchFranchiseHistory(self) -> dict[str, Any]:
         """Return the recorded franchise history, both the current and the defunct teams."""
         with open(FIXTURE_DIR / "franchiseHistory.json") as file:
@@ -39,6 +43,14 @@ class FixtureSource:
         if not path.exists():
             return {"resultSets": [{"name": "CommonTeamRoster", "headers": [], "rowSet": []}]}
         return self.loadInfoFile(path.name)
+
+    def fetchBoxScore(self, gameId: str) -> dict[str, Any]:
+        """Return the recorded box score for the game; a game with no recording is an error, as the test set up the wrong game."""
+        return self.loadInfoFile(f"boxScore_{gameId}.json")
+
+    def fetchPlayerMovement(self) -> dict[str, Any]:
+        """Return the recorded Player Movement file."""
+        return self.loadInfoFile("playerMovement.json")
 
     def loadInfoFile(self, fileName: str) -> dict[str, Any]:
         """Read one recorded player info file from the fixtures folder."""
