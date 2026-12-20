@@ -19,7 +19,7 @@ def loadStints(source: NbaSource, db: sqlite3.Connection) -> None:
     """
     Rebuild every dated stint from the Player Movement data, as one logged unit.
 
-    The file is small and changes nightly, so each run replaces all stints instead of merging.
+    The file is small and changes nightly, so each run replaces all dated stints (season-level rows are kept) instead of merging.
 
     Args:
         source: Where the NBA API responses come from.
@@ -33,7 +33,7 @@ def loadStintUnit(source: NbaSource, db: sqlite3.Connection) -> int:
     """Replace all stints with ones built from the movement rows, without committing; return the rows stored."""
     rows = source.fetchPlayerMovement()["NBA_Player_Movement"]["rows"]
     stints = buildStints(rows)
-    db.execute("DELETE FROM stint")
+    db.execute("DELETE FROM stint WHERE isSeasonLevel = 0")
     db.executemany("INSERT INTO stint (playerId, teamId, startDate, endDate) VALUES (?, ?, ?, ?)", stints)
     return len(stints)
 
