@@ -78,7 +78,7 @@ def testFetchesAnUnfinishedGameOlderThanTheWindowButNotOneNotYetPlayed(dbConnect
 
     ingestNightly(source, dbConnection, utc(2023, 10, 25))
 
-    assert sorted(source.askedFor) == ["0012300001", "0012300013", OPENING_NIGHT_GAME]
+    assert sorted(source.askedFor) == ["0012300001", OPENING_NIGHT_GAME]
 
 
 def testCatchesUpOnGamesFromANightTheJobDidNotRun(dbConnection: sqlite3.Connection) -> None:
