@@ -323,3 +323,59 @@ def testAnInterruptedUnitLogsAMessageToo(dbConnection: sqlite3.Connection) -> No
 
     message = dbConnection.execute("SELECT message FROM ingestLog WHERE unitKey = ?", ("1970-71/Regular Season",)).fetchone()[0]
     assert message == "KeyboardInterrupt"
+
+
+class ShortPointsSource(FixtureSource):
+    """Serves the 1970-71 fixtures with 3 points taken off one player's line in game 0027000005."""
+
+    def fetchPlayerGameLog(self, season: str, seasonType: str) -> dict[str, Any]:
+        response = super().fetchPlayerGameLog(season, seasonType)
+        if seasonType != "Regular Season":
+            return response
+        resultSet = response["resultSets"][0]
+        gameIdColumn = resultSet["headers"].index("GAME_ID")
+        teamIdColumn = resultSet["headers"].index("TEAM_ID")
+        pointsColumn = resultSet["headers"].index("PTS")
+        for row in resultSet["rowSet"]:
+            if row[gameIdColumn] == "0027000005" and row[teamIdColumn] == 1610612765 and row[pointsColumn] >= 3:
+                row[pointsColumn] -= 3
+                break
+        return response
+
+
+def testLogsNothingForGamesWhoseTeamPointsMatchTheFinalScore(dbConnection: sqlite3.Connection) -> None:
+    ingestSeason(FixtureSource(), dbConnection, "1970-71")
+
+    entries = dbConnection.execute("SELECT unitKey FROM ingestLog WHERE kind = 'pointsCheck'").fetchall()
+    assert entries == []
+
+
+def testLogsAGameWhoseTeamPointsDifferFromTheFinalScoreWithBothTotals(dbConnection: sqlite3.Connection) -> None:
+    ingestSeason(ShortPointsSource(), dbConnection, "1970-71")
+
+    entries = dbConnection.execute("SELECT unitKey, status, message FROM ingestLog WHERE kind = 'pointsCheck'").fetchall()
+    assert len(entries) == 1
+    unitKey, status, message = entries[0]
+    finalScore = dbConnection.execute(
+        "SELECT CASE WHEN homeTeamId = 1610612765 THEN homeScore ELSE awayScore END FROM game WHERE gameId = '0027000005'"
+    ).fetchone()[0]
+    assert unitKey == "0027000005/1610612765"
+    assert status == "mismatch"
+    assert f"player points {finalScore - 3}" in message and f"final score {finalScore}" in message
+
+
+def testAPointsMismatchDoesNotStopTheLoad(dbConnection: sqlite3.Connection) -> None:
+    ingestSeason(ShortPointsSource(), dbConnection, "1970-71")
+
+    statuses = dict(dbConnection.execute("SELECT unitKey, status FROM ingestLog WHERE kind = 'seasonGameLog'").fetchall())
+    assert set(statuses.values()) == {"done"}
+    assert len(statuses) == 5
+    assert dbConnection.execute("SELECT COUNT(*) FROM playerGame").fetchone()[0] == 65
+
+
+def testARerunThatFixesAMismatchClearsItsLogEntry(dbConnection: sqlite3.Connection) -> None:
+    ingestSeason(ShortPointsSource(), dbConnection, "1970-71")
+    ingestSeason(FixtureSource(), dbConnection, "1970-71", shouldRefresh=True)
+
+    entries = dbConnection.execute("SELECT unitKey FROM ingestLog WHERE kind = 'pointsCheck'").fetchall()
+    assert entries == []
