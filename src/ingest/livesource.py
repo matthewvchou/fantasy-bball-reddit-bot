@@ -96,6 +96,11 @@ class LiveNbaSource:
         params = {"TeamID": str(teamId), "Season": season, "LeagueID": "00"}
         return self.fetchJson("commonteamroster", params, "teamRoster", f"{teamId}_{season}")
 
+    def fetchBoxScore(self, gameId: str) -> dict[str, Any]:
+        """Return one game's V3 box score, with exact MM:SS minutes and the players who did not play."""
+        params = {"GameID": gameId, "StartPeriod": "0", "EndPeriod": "0", "StartRange": "0", "EndRange": "0", "RangeType": "0"}
+        return self.fetchJson("boxscoretraditionalv3", params, "boxScore", gameId, "boxScoreTraditional")
+
     def fetchGameLog(self, mode: str, folder: str, season: str, seasonType: str) -> dict[str, Any]:
         """
         Fetch one season game log.
@@ -113,7 +118,9 @@ class LiveNbaSource:
         }
         return self.fetchJson("leaguegamelog", params, folder, f"{season}_{seasonType.replace(' ', '')}")
 
-    def fetchJson(self, endpoint: str, params: dict[str, str], folder: str, name: str) -> dict[str, Any]:
+    def fetchJson(
+        self, endpoint: str, params: dict[str, str], folder: str, name: str, resultKey: str = "resultSets",
+    ) -> dict[str, Any]:
         """
         Fetch one response, keep its raw text as payloads/<folder>/<name>.json, and return it parsed.
 
@@ -127,7 +134,7 @@ class LiveNbaSource:
         while True:
             attempt += 1
             try:
-                return self.fetchOnce(endpoint, params, folder, name)
+                return self.fetchOnce(endpoint, params, folder, name, resultKey)
             except (RetryableFetchError, UnparseableResponseError):
                 self.recordFailure()
                 self.sleep(BACKOFF_BASE_SECONDS ** attempt)
@@ -136,16 +143,18 @@ class LiveNbaSource:
                 self.recordFailure()
                 raise
 
-    def fetchOnce(self, endpoint: str, params: dict[str, str], folder: str, name: str) -> dict[str, Any]:
+    def fetchOnce(
+        self, endpoint: str, params: dict[str, str], folder: str, name: str, resultKey: str,
+    ) -> dict[str, Any]:
         """Make one paced attempt, saving the response whether or not it parses."""
         self.waitForTurn()
         text = self.fetchText(endpoint, params)
         failedPath = self.payloadDir / FAILED_FOLDER / folder / f"{name}.json"
         try:
             parsed = json.loads(text)
-            # Rate-limit and error replies can be valid JSON, so a game log is told by its result sets.
-            if not isinstance(parsed, dict) or "resultSets" not in parsed:
-                raise ValueError("response has no result sets")
+            # Rate-limit and error replies can be valid JSON, so a good response is told by its result key.
+            if not isinstance(parsed, dict) or resultKey not in parsed:
+                raise ValueError(f"response has no {resultKey}")
         except ValueError as error:
             self.savePayload(failedPath, text)
             raise UnparseableResponseError(str(error)) from error
