@@ -1,5 +1,6 @@
 """Loads player stat lines and Did Not Play rows from the per-game box score, from 1996-97 on."""
 
+import random
 import sqlite3
 from functools import partial
 from typing import Any
@@ -10,6 +11,8 @@ from src.ingest.schema import createSchema
 from src.ingest.source import NbaSource
 
 BOX_SCORE_KIND = "boxScore"
+ERA_SAMPLE_KIND = "boxScoreEraSample"
+ERA_SAMPLE_SIZE = 10
 
 # Database column -> box score statistics key. Plus-minus arrives as a float such as 15.0.
 BOX_SCORE_STAT_KEYS = {
@@ -25,6 +28,10 @@ def ingestBoxScores(source: NbaSource, db: sqlite3.Connection, shouldRefresh: bo
     """
     Load the box score of every game from BOX_SCORE_FIRST_SEASON on, one logged unit per game.
 
+    First samples ERA_SAMPLE_SIZE random games from each earlier season. If any sampled game has
+    Did Not Play rows or MM:SS minutes, the box scores load back to the earliest such season. The
+    outcome of each season's sample is written to the ingest log.
+
     The games come from the game table, so load the game list first. A game logged as done is
     not fetched again, so a rerun or a run after an interruption only fetches the rest.
 
@@ -38,10 +45,56 @@ def ingestBoxScores(source: NbaSource, db: sqlite3.Connection, shouldRefresh: bo
             back and logged, so a run stops at its first failure.
     """
     createSchema(db)
-    games = db.execute("SELECT gameId, homeTeamId, awayTeamId FROM game WHERE season >= ? ORDER BY gameDate, gameId", (BOX_SCORE_FIRST_SEASON,)).fetchall()
+    firstSeason = sampleEarlierSeasons(source, db, shouldRefresh)
+    games = db.execute("SELECT gameId, homeTeamId, awayTeamId FROM game WHERE season >= ? ORDER BY gameDate, gameId", (firstSeason,)).fetchall()
     for gameId, homeTeamId, awayTeamId in games:
         load = partial(loadGame, source, db, gameId, {"homeTeam": homeTeamId, "awayTeam": awayTeamId})
         runLoggedUnit(db, BOX_SCORE_KIND, gameId, load, shouldRefresh)
+
+
+def sampleEarlierSeasons(source: NbaSource, db: sqlite3.Connection, shouldRefresh: bool) -> int:
+    """
+    Sample every season before BOX_SCORE_FIRST_SEASON and return the earliest season whose sample found modern data.
+
+    Returns BOX_SCORE_FIRST_SEASON when no sample found any. Each season is one logged unit whose
+    row count is how many sampled games had modern data, so a finished sample is not fetched again.
+    """
+    seasons = [row[0] for row in db.execute("SELECT DISTINCT season FROM game WHERE season < ? ORDER BY season", (BOX_SCORE_FIRST_SEASON,))]
+    firstSeason = BOX_SCORE_FIRST_SEASON
+    for season in seasons:
+        label = f"{season}-{(season + 1) % 100:02d}"
+        runLoggedUnit(db, ERA_SAMPLE_KIND, label, partial(sampleSeason, source, db, season), shouldRefresh)
+        hitCount = noteSampleOutcome(db, season, label)
+        if hitCount:
+            firstSeason = season
+    return firstSeason
+
+
+def sampleSeason(source: NbaSource, db: sqlite3.Connection, season: int) -> int:
+    """Fetch up to ERA_SAMPLE_SIZE random games of a season and return how many have modern data."""
+    gameIds = [row[0] for row in db.execute("SELECT gameId FROM game WHERE season = ?", (season,))]
+    sampledIds = random.sample(gameIds, min(ERA_SAMPLE_SIZE, len(gameIds)))
+    return sum(hasModernData(source.fetchBoxScore(gameId)) for gameId in sampledIds)
+
+
+def noteSampleOutcome(db: sqlite3.Connection, season: int, label: str) -> int:
+    """Write the sample's outcome into its ingest log row and return the number of sampled games with modern data."""
+    # runLoggedUnit logs only the count, so the sentence is added here from it and the sample size.
+    gameCount = db.execute("SELECT COUNT(*) FROM game WHERE season = ?", (season,)).fetchone()[0]
+    hitCount = db.execute("SELECT rowCount FROM ingestLog WHERE kind = ? AND unitKey = ?", (ERA_SAMPLE_KIND, label)).fetchone()[0]
+    message = f"{hitCount} of {min(ERA_SAMPLE_SIZE, gameCount)} sampled games had Did Not Play rows or MM:SS minutes"
+    db.execute("UPDATE ingestLog SET message = ? WHERE kind = ? AND unitKey = ?", (message, ERA_SAMPLE_KIND, label))
+    db.commit()
+    return hitCount
+
+
+def hasModernData(response: dict[str, Any]) -> bool:
+    """Say whether a box score has a Did Not Play row (empty minutes) or MM:SS minutes."""
+    boxScore = response["boxScoreTraditional"]
+    return any(
+        not player["statistics"]["minutes"] or ":" in player["statistics"]["minutes"]
+        for side in ("homeTeam", "awayTeam") for player in boxScore[side]["players"]
+    )
 
 
 def loadGame(source: NbaSource, db: sqlite3.Connection, gameId: str, teamIds: dict[str, int]) -> int:

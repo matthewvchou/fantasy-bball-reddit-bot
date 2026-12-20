@@ -123,13 +123,12 @@ def testResumesAfterAFailureByFetchingOnlyTheUnfinishedGames(dbConnection: sqlit
 
 
 def testLoadsNoGamesBefore1996(dbConnection: sqlite3.Connection) -> None:
-    source = RecordingSource()
+    source = EarlyEraSource()
     ingestSeason(source, dbConnection, "1970-71")
     statLinesFromGameLog = dbConnection.execute("SELECT COUNT(*) FROM playerGame").fetchone()[0]
 
     ingestBoxScores(source, dbConnection)
 
-    assert source.askedFor == []
     assert dbConnection.execute("SELECT COUNT(*) FROM playerGame").fetchone()[0] == statLinesFromGameLog
 
 
@@ -140,3 +139,76 @@ def testRefreshingAGameReplacesItsRowsWithoutDuplicates(dbConnection: sqlite3.Co
     ingestBoxScores(FixtureSource(), dbConnection, shouldRefresh=True)
 
     assert dbConnection.execute("SELECT COUNT(*) FROM playerGame").fetchone()[0] == before
+
+
+EARLY_SEASON = "1980-81"
+OTHER_EARLY_SEASON = "1979-80"
+EARLY_GAME_COUNT = 12
+CELTICS = 1610612738
+KNICKS = 1610612752
+SAMPLE_KIND = "boxScoreEraSample"
+
+
+class EarlyEraSource(RecordingSource):
+    """Serves made-up regular seasons before 1996-97 whose box scores are empty, as the source has none for old games."""
+
+    def __init__(self, modernSeasons: tuple[str, ...] = ()) -> None:
+        """Games in modernSeasons get a box score like a 1996-97 one, with Did Not Play rows and MM:SS minutes."""
+        super().__init__()
+        self.modernSeasons = modernSeasons
+
+    def fetchTeamGameLog(self, season: str, seasonType: str) -> dict[str, Any]:
+        """Return twelve regular season games for the early seasons, and the recorded log otherwise."""
+        if season not in (EARLY_SEASON, OTHER_EARLY_SEASON) or seasonType != "Regular Season":
+            return super().fetchTeamGameLog(season, seasonType)
+        rows = []
+        for number in range(EARLY_GAME_COUNT):
+            gameId = f"002{season[2:4]}{number:05d}"
+            date = f"{season[:4]}-11-{number + 1:02d}"
+            rows += [[gameId, CELTICS, "BOS vs. NYK", date, 100], [gameId, KNICKS, "NYK @ BOS", date, 90]]
+        return {"resultSets": [{"headers": ["GAME_ID", "TEAM_ID", "MATCHUP", "GAME_DATE", "PTS"], "rowSet": rows}]}
+
+    def fetchBoxScore(self, gameId: str) -> dict[str, Any]:
+        """Serve an empty or a modern box score for an early game, and the recorded one for any other."""
+        seasonStartYear = 1900 + int(gameId[3:5])
+        if seasonStartYear >= 1996:
+            return super().fetchBoxScore(gameId)
+        self.askedFor.append(gameId)
+        if f"{seasonStartYear}-{(seasonStartYear + 1) % 100:02d}" in self.modernSeasons:
+            return FixtureSource().fetchBoxScore(OPENING_NIGHT_GAME)
+        return {"boxScoreTraditional": {"homeTeam": {"players": []}, "awayTeam": {"players": []}}}
+
+
+def getSampleLog(db: sqlite3.Connection, season: str) -> tuple[Any, ...]:
+    """Read the status, row count and message the era sample logged for a season."""
+    return db.execute(
+        "SELECT status, rowCount, message FROM ingestLog WHERE kind = ? AND unitKey = ?", (SAMPLE_KIND, season),
+    ).fetchone()
+
+
+def testExtendsBackwardFromAnEarlierSeasonWhoseSampleHasModernData(dbConnection: sqlite3.Connection) -> None:
+    source = EarlyEraSource(modernSeasons=(EARLY_SEASON,))
+    ingestSeason(source, dbConnection, OTHER_EARLY_SEASON)
+    ingestSeason(source, dbConnection, EARLY_SEASON)
+
+    ingestBoxScores(source, dbConnection)
+
+    # Every game of the season with modern data is loaded; the earlier season, whose sample found none, is not.
+    loadedGames = dbConnection.execute("SELECT DISTINCT substr(gameId, 4, 2) FROM playerGame").fetchall()
+    assert loadedGames == [("80",)]
+    assert dbConnection.execute("SELECT COUNT(DISTINCT gameId) FROM playerGame").fetchone()[0] == EARLY_GAME_COUNT
+    assert dbConnection.execute("SELECT minutes FROM playerGame WHERE playerId = ? LIMIT 1", (NIKOLA_JOKIC,)).fetchone() == (2175,)
+    assert getSampleLog(dbConnection, EARLY_SEASON) == ("done", 10, "10 of 10 sampled games had Did Not Play rows or MM:SS minutes")
+    assert getSampleLog(dbConnection, OTHER_EARLY_SEASON)[1] == 0
+
+
+def testSamplesTenGamesOfAnEarlierSeasonAndCreatesNoRowsWhenNoneHasModernData(dbConnection: sqlite3.Connection) -> None:
+    source = EarlyEraSource()
+    ingestSeason(source, dbConnection, EARLY_SEASON)
+
+    ingestBoxScores(source, dbConnection)
+
+    assert len(source.askedFor) == 10
+    assert len(set(source.askedFor)) == 10
+    assert dbConnection.execute("SELECT COUNT(*) FROM playerGame").fetchone()[0] == 0
+    assert getSampleLog(dbConnection, EARLY_SEASON) == ("done", 0, "0 of 10 sampled games had Did Not Play rows or MM:SS minutes")
