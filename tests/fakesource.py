@@ -48,6 +48,10 @@ class FixtureSource:
         """Return the recorded box score for the game; a game with no recording is an error, as the test set up the wrong game."""
         return self.loadInfoFile(f"boxScore_{gameId}.json")
 
+    def fetchPlayerMovement(self) -> dict[str, Any]:
+        """Return the recorded Player Movement file."""
+        return self.loadInfoFile("playerMovement.json")
+
     def loadInfoFile(self, fileName: str) -> dict[str, Any]:
         """Read one recorded player info file from the fixtures folder."""
         with open(FIXTURE_DIR / fileName) as file:

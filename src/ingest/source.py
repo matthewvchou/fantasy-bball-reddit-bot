@@ -53,3 +53,11 @@ class NbaSource(Protocol):
         Minutes are 'MM:SS' text, empty for a player who did not play, whose stats read 0.
         """
         ...
+
+    def fetchPlayerMovement(self) -> dict[str, Any]:
+        """
+        Return the raw Player Movement file: every signing, waive and trade since 2015-07-01, newest first.
+
+        Its rows sit under NBA_Player_Movement.rows, not in result sets like the stats API responses.
+        """
+        ...
